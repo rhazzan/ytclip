@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Start the ytclip engine (local HTTP server on 127.0.0.1:8791).
+# Works on macOS, Linux and in Git Bash / WSL. On Windows cmd/PowerShell use
+# start-engine.cmd instead.
+#
+# Leave it running; Ctrl+C stops it.
+
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+server="$here/server/ytclip_server.py"
+
+if [ ! -f "$server" ]; then
+  echo "Could not find the engine at: $server" >&2
+  exit 1
+fi
+
+python_bin=$(command -v python3 || command -v python || command -v py || true)
+if [ -z "$python_bin" ]; then
+  echo "Python is not on PATH. Install Python 3.10+ first." >&2
+  exit 1
+fi
+
+echo "ytclip engine on http://127.0.0.1:8791  (Ctrl+C to stop)"
+exec "$python_bin" "$server"

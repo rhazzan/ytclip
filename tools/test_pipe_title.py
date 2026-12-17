@@ -15,7 +15,7 @@ import urllib.request
 # title containing "|", which cannot be printed in that code page.
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-BASE = "http://127.0.0.1:8791"
+BASE = os.environ.get("YTCLIP_TEST_BASE", "http://127.0.0.1:8791")
 URL = "https://www.youtube.com/watch?v=cN7T03X-_SQ"
 DOWNLOADS = os.path.join(os.path.expanduser("~"), "Downloads")
 

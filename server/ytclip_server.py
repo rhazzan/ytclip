@@ -152,11 +152,21 @@ RATE_CACHE: dict[str, tuple[float, float]] = {}
 # clipping several moments of one video only pays that once.
 PROBE_CACHE_TTL = 6 * 3600
 RATE_CACHE_TTL = 30 * 24 * 3600
-PROBE_CACHE_FILE = os.path.join(
-    os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"),
-    "ytclip",
-    "probe-cache.json",
-)
+
+
+def default_cache_dir() -> str:
+    """Per-user cache folder for this tool."""
+    home = os.path.expanduser("~")
+    if os.name == "nt":
+        return os.path.join(os.environ.get("LOCALAPPDATA") or home, "ytclip")
+    if sys.platform == "darwin":
+        return os.path.join(home, "Library", "Caches", "ytclip")
+    return os.path.join(
+        os.environ.get("XDG_CACHE_HOME") or os.path.join(home, ".cache"), "ytclip"
+    )
+
+
+PROBE_CACHE_FILE = os.path.join(default_cache_dir(), "probe-cache.json")
 
 
 def load_probe_cache() -> None:
@@ -1166,7 +1176,19 @@ def reveal_in_explorer(path: str) -> None:
     root = os.path.realpath(DOWNLOADS)
     if not real.startswith(root + os.sep) or not os.path.exists(real):
         raise ValueError("That path is not a finished file in your Downloads folder.")
-    subprocess.Popen(["explorer", f"/select,{real}"])
+    try:
+        if os.name == "nt":
+            subprocess.Popen(["explorer", f"/select,{real}"])
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", real])
+        else:
+            subprocess.Popen(
+                ["xdg-open", os.path.dirname(real) or root],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+    except OSError as exc:
+        raise ValueError(f"Could not open your file manager: {exc}") from exc
 
 
 # --------------------------------------------------------------------------- #

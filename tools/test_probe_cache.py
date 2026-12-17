@@ -3,8 +3,8 @@
 
 Two jobs at once:
 
-* a video already in %LOCALAPPDATA%\\ytclip\\probe-cache.json  - must never
-  enter the "probing" stage (the answer is already known, for free)
+* a video already in the engine's probe cache - must never enter the "probing"
+  stage (the answer is already known, for free)
 * a video that is not in the cache - must enter "probing", which proves the
   test is capable of seeing a probe at all
 
@@ -13,13 +13,29 @@ Run against a live engine:  python test_probe_cache.py
 
 import json
 import os
+import sys
 import time
 import urllib.request
 
-BASE = "http://127.0.0.1:8791"
+BASE = os.environ.get("YTCLIP_TEST_BASE", "http://127.0.0.1:8791")
 CACHED = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
 FRESH = "https://www.youtube.com/watch?v=jNQXAC9IVRw"
-CACHE_FILE = os.path.join(os.environ.get("LOCALAPPDATA", ""), "ytclip", "probe-cache.json")
+
+
+def default_cache_file():
+    home = os.path.expanduser("~")
+    if os.name == "nt":
+        return os.path.join(os.environ.get("LOCALAPPDATA") or home, "ytclip", "probe-cache.json")
+    if sys.platform == "darwin":
+        return os.path.join(home, "Library", "Caches", "ytclip", "probe-cache.json")
+    return os.path.join(
+        os.environ.get("XDG_CACHE_HOME") or os.path.join(home, ".cache"),
+        "ytclip",
+        "probe-cache.json",
+    )
+
+
+CACHE_FILE = default_cache_file()
 
 
 def call(path, payload=None, timeout=15):

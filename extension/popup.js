@@ -535,7 +535,7 @@ async function startTranscript(options = {}) {
   } catch (error) {
     const offline = error.name === 'AbortError' || /failed to fetch|network/i.test(String(error));
     if (offline) setEngine(false);
-    formMessage(offline ? 'Engine is not running. Run start-engine first.' : error.message);
+    formMessage(offline ? 'Engine is not running. Start it with start-engine.cmd (Windows) or ./start-engine (macOS/Linux).' : error.message);
   } finally {
     transcriptBusy = false;
     $('transcriptBtn').disabled = false;
@@ -921,7 +921,7 @@ async function submit(event) {
   } catch (error) {
     const offline = error.name === 'AbortError' || /failed to fetch|network/i.test(String(error));
     if (offline) setEngine(false);
-    formMessage(offline ? 'Engine is not running. Run start-engine first.' : error.message);
+    formMessage(offline ? 'Engine is not running. Start it with start-engine.cmd (Windows) or ./start-engine (macOS/Linux).' : error.message);
   } finally {
     $('submit').disabled = false;
   }

@@ -9,7 +9,7 @@ import os
 import time
 import urllib.request
 
-BASE = "http://127.0.0.1:8791"
+BASE = os.environ.get("YTCLIP_TEST_BASE", "http://127.0.0.1:8791")
 URL = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
 DOWNLOADS = os.path.join(os.path.expanduser("~"), "Downloads")
 

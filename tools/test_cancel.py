@@ -10,7 +10,7 @@ import time
 import urllib.error
 import urllib.request
 
-BASE = "http://127.0.0.1:8791"
+BASE = os.environ.get("YTCLIP_TEST_BASE", "http://127.0.0.1:8791")
 URL = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
 # A different video, so the shared length-check cache cannot answer it for us
 # and the probing stage really happens.

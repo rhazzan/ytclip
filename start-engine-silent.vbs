@@ -1,6 +1,8 @@
 ' Start the ytclip engine with no console window.
-' Drop a shortcut to this file into shell:startup to have it run at login.
+' Put a shortcut to this file in shell:startup to have it run at login.
 
 Set shell = CreateObject("WScript.Shell")
-shell.CurrentDirectory = "C:\Users\PC\ytclip\server"
+Set fso = CreateObject("Scripting.FileSystemObject")
+here = fso.GetParentFolderName(WScript.ScriptFullName)
+shell.CurrentDirectory = fso.BuildPath(here, "server")
 shell.Run "pythonw ytclip_server.py", 0, False

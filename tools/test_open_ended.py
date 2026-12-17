@@ -5,10 +5,11 @@ and the row sat at 0% with no speed and no ETA while ffmpeg was working fine.
 """
 
 import json
+import os
 import time
 import urllib.request
 
-BASE = 'http://127.0.0.1:8791'
+BASE = os.environ.get("YTCLIP_TEST_BASE", "http://127.0.0.1:8791")
 
 
 def call(path, payload=None, method=None):

@@ -8,11 +8,13 @@ list with the length and title.
 """
 
 import json
+import os
 import time
 import urllib.error
 import urllib.request
 
-API = 'http://127.0.0.1:8791/api/estimate'
+BASE = os.environ.get("YTCLIP_TEST_BASE", "http://127.0.0.1:8791")
+API = BASE + "/api/estimate"
 VIDEO = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
 
 

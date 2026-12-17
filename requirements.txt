@@ -1,0 +1,6 @@
+# Required engine tool. ffmpeg is separate - install it with your OS package
+# manager and make sure it is on PATH.
+yt-dlp
+
+# Optional: speech-to-text fallback for videos with no captions
+# faster-whisper

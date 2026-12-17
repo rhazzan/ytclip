@@ -17,32 +17,59 @@ server-side rather than "download 2 hours, then trim".
 
 ---
 
+## Requirements
+
+- Google Chrome (or another Chromium browser that can load unpacked MV3 extensions)
+- Python 3.10 or newer
+- [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) and `ffmpeg` on your `PATH`
+- Optional: [Deno](https://deno.com/) on `PATH` — `yt-dlp` uses it to solve YouTube's JavaScript challenge; without it YouTube may withhold some formats
+- Optional, for videos with no captions: `faster-whisper` (speech-to-text fallback)
+
 ## One-time setup
+
+Clone the repo and install the Python pieces:
+
+```
+git clone https://github.com/rhazzan/ytclip.git
+cd ytclip
+python -m pip install -r requirements.txt
+```
+
+`ffmpeg` is not a pip package — install it separately and reopen your terminal:
+
+| Platform | Install |
+| --- | --- |
+| Windows | `winget install Gyan.FFmpeg` (Deno: `winget install --id DenoLand.Deno -e --source winget`) |
+| macOS | `brew install ffmpeg deno` |
+| Debian / Ubuntu | `sudo apt install ffmpeg` (Deno: see <https://deno.com/>) |
+
+Speech to text is optional and only needed for the **Transcribe audio instead**
+fallback: `python -m pip install faster-whisper`.
 
 ### 1. Start the engine
 
-Open any terminal and run:
+The launchers live in the repo root and find `server/ytclip_server.py` relative
+to themselves, so the repo can be cloned anywhere:
 
-```
-start-engine
-```
-
-That works in PowerShell, `cmd`, Git Bash and WSL interop — `C:\Users\PC\bin`
-holds `start-engine.cmd` for Windows shells and an extensionless `start-engine`
-bash script for Unix shells.
+- **Windows** (PowerShell or `cmd`): `.\start-engine.cmd`
+- **macOS / Linux** (including Git Bash): `./start-engine` (or `bash start-engine`)
 
 It prints a banner and stays running. Leave it open while you download.
+Developed on Windows; the engine is plain Python and launchers for the other
+platforms are included too.
 
-> To have it start automatically at login: press `Win+R`, run `shell:startup`,
-> and put a shortcut to `C:\Users\PC\ytclip\start-engine-silent.vbs` in that
-> folder. It runs with no console window.
+> To have it start automatically at login on Windows: press `Win+R`, run
+> `shell:startup`, and put a shortcut to `start-engine-silent.vbs` (in your
+> clone) in that folder. It runs with no console window. On macOS/Linux, add
+> `./start-engine` to your login item / startup method of choice.
 
 ### 2. Load the extension
 
 1. Go to `chrome://extensions`
 2. Turn on **Developer mode** (top right)
 3. Click **Load unpacked**
-4. Select `C:\Users\PC\ytclip\extension`
+4. Select the `extension` folder inside your clone (for example
+   `ytclip\extension` on Windows or `ytclip/extension` on macOS/Linux)
 5. Pin **ytclip** to the toolbar
 
 Because it is loaded unpacked, it never goes to the Web Store and Chrome will
@@ -68,7 +95,8 @@ The file lands in `Downloads` named like:
 Some Video Title [4m00s-7m00s].mp4
 ```
 
-**Show in folder** opens Explorer with the file selected.
+**Show in folder** opens your file manager (Explorer on Windows, Finder on
+macOS, `xdg-open` on Linux) with the file selected.
 
 ### Transcript
 
@@ -156,8 +184,10 @@ Hugging Face cache; after that it runs offline. Set `YTCLIP_WHISPER_MODEL` to
   `(2)` suffix instead of overwriting the first.
 - Slices of the same video share one length check, so only the first one waits
   for it. The answer is remembered for six hours in
-  `%LOCALAPPDATA%\ytclip\probe-cache.json`, so reopening the popup or restarting
-  the engine does not pay that ten-second check again.
+  `%LOCALAPPDATA%\ytclip\probe-cache.json` on Windows
+  (`~/Library/Caches/ytclip/probe-cache.json` on macOS,
+  `~/.cache/ytclip/probe-cache.json` on Linux), so reopening the popup or
+  restarting the engine does not pay that ten-second check again.
 - Progress comes from ffmpeg as it pulls the section, so the percentage is real
   download progress. A slice from deep inside a long video downloads only that
   stretch, but it streams it from the source at whatever speed YouTube gives
@@ -177,8 +207,8 @@ Hugging Face cache; after that it runs offline. Set `YTCLIP_WHISPER_MODEL` to
 ### Looking at the popup without loading it
 
 ```
-cd C:\Users\PC\ytclip\server
-$env:YTCLIP_DEV = "1"
+cd ytclip/server
+$env:YTCLIP_DEV = "1"        # Windows PowerShell
 python ytclip_server.py
 ```
 
@@ -186,22 +216,24 @@ In bash the same is `YTCLIP_DEV=1 python ytclip_server.py`.
 
 Then open <http://127.0.0.1:8791/preview/> — the real popup markup, styles and
 script, running against the real engine. Handy for tweaking the UI. Start the
-engine normally (`start-engine`) for everyday use; dev mode also accepts
-same-machine browser origins for that preview page.
+engine normally (`start-engine.cmd` on Windows, `./start-engine` on macOS/Linux)
+for everyday use; dev mode also accepts same-machine browser origins for that
+preview page.
 
 ---
 
 ## Troubleshooting
 
 **Popup says "Engine not running"**
-The server is not up. Run `start-engine`. Check nothing else holds port 8791.
+The server is not up. Run `start-engine.cmd` (Windows) or `./start-engine`
+(macOS/Linux). Check nothing else holds port 8791.
 
 **The popup opens but looks empty or does not react**
 It should paint the last list it saw straight away and then refresh. If it is
-stuck: click **Recheck** in the header, or stop the engine and run
-`start-engine` again. A slice that is downloading does not block the popup —
-the engine answers the popup in milliseconds even with several downloads
-running.
+stuck: click **Recheck** in the header, or stop the engine and run the launcher
+(`start-engine.cmd` or `./start-engine`) again. A slice that is downloading does
+not block the popup — the engine answers the popup in milliseconds even with
+several downloads running.
 
 **A download sits at 0% and looks frozen**
 Fixed for ranges that run to the end of the video ("To" left empty): the row now
@@ -215,13 +247,13 @@ file: use the estimate line and the ETA to judge it.
 **No Pause button on a row**
 Pause needs the current engine; an engine started before this feature was added
 does not advertise it, so the button stays hidden. Restart the engine
-(`start-engine`) when nothing is downloading — restarting stops whatever is in
-flight.
+(`start-engine.cmd` or `./start-engine`) when nothing is downloading —
+restarting stops whatever is in flight.
 
 **No Transcript button in the popup**
 Transcripts need the current engine; an older one does not advertise the
-feature, so the button stays hidden. Restart the engine (`start-engine`) when
-nothing is downloading, then reopen the popup.
+feature, so the button stays hidden. Restart the engine (`start-engine.cmd` or
+`./start-engine`) when nothing is downloading, then reopen the popup.
 
 **"This site publishes no captions for this video"**
 The video has no subtitles, neither published nor automatic. Use **Transcribe
@@ -269,9 +301,10 @@ Always meant "range does not fit inside the video". The length check now
 catches this before the download starts.
 
 **Formats look limited / "no JS runtime" in the header**
-Deno is missing from PATH. The server looks for it in the winget package folder
-automatically, but if you removed Deno, reinstall with
-`winget install --id DenoLand.Deno -e --source winget`.
+Deno is missing from PATH. On Windows the server looks in the winget package
+folder automatically; on any platform install Deno
+(`winget install --id DenoLand.Deno -e --source winget`, `brew install deno`,
+or <https://deno.com/>) and restart the engine.
 
 **YouTube breaks something**
 Update the engine — that is usually the whole fix:
@@ -298,11 +331,11 @@ faster.
 ```
 ytclip/
   server/ytclip_server.py      the engine (stdlib only; speech to text optional)
-  extension/manifest.json      MV3 manifest
-  extension/popup.html         popup markup
-  extension/popup.css          popup styles
-  extension/popup.js           popup logic
-  extension/icons/             generated PNG icons
+  extension/                   load this folder as the unpacked Chrome extension
+  start-engine.cmd             starts the engine (Windows cmd / PowerShell)
+  start-engine                 starts the engine (macOS / Linux / Git Bash)
+  start-engine-silent.vbs      hidden Windows autostart launcher
+  requirements.txt             pip requirements (yt-dlp; faster-whisper optional)
   tools/make_icons.py          regenerates the icons
   tools/test_lifecycle.py      one slice end to end
   tools/test_cancel.py         cancel at queued / probing / downloading
@@ -315,22 +348,17 @@ ytclip/
   tools/test_transcript.py     captions, languages, range, whisper, save, cancel
   tools/test_popup_responsive.py  popup stays instant during a download
   tools/test_pipe_title.py     1080p slice of a video whose title has "|"
-  start-engine-silent.vbs      hidden autostart launcher
 ```
 
-The `tools/` scripts talk to a running engine and print what they saw:
+The `tools/` scripts talk to a running engine (on port 8791 by default) and
+print what they saw:
 
 ```
 python tools/test_lifecycle.py
 ```
 
-Also, outside this folder:
-
-```
-C:\Users\PC\bin\ytclip.ps1          the original command-line tool
-C:\Users\PC\bin\start-engine.cmd    starts this server (PowerShell / cmd)
-C:\Users\PC\bin\start-engine        same, for bash
-```
+Set `YTCLIP_TEST_BASE=http://127.0.0.1:<port>` for the scripts that support it
+if your engine listens somewhere else.
 
 ---
 

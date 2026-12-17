@@ -15,10 +15,13 @@ import os
 import socket
 import statistics
 import time
+import urllib.parse
 import urllib.request
 
-BASE = "http://127.0.0.1:8791"
-HOST, PORT = "127.0.0.1", 8791
+BASE = os.environ.get("YTCLIP_TEST_BASE", "http://127.0.0.1:8791")
+_parsed = urllib.parse.urlsplit(BASE)
+HOST = _parsed.hostname or "127.0.0.1"
+PORT = _parsed.port or 8791
 URL = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
 
 
