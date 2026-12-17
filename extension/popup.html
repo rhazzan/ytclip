@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ytclip</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="app">
+
+    <header class="bar">
+      <span class="mark" aria-hidden="true"></span>
+      <span class="wordmark">ytclip</span>
+      <span class="engine" id="engine"><span class="engine-dot"></span><span id="engineText">checking</span></span>
+    </header>
+
+    <!-- engine not reachable -->
+    <section class="banner hidden" id="offline">
+      <p class="banner-title">Engine not running</p>
+      <p class="banner-body">
+        Open a terminal and run <code>start-engine</code>, then check again.
+      </p>
+      <button class="ghost" id="recheck" type="button">Check again</button>
+    </section>
+
+    <form id="jobForm">
+      <label class="field">
+        <span class="label">Video URL</span>
+        <input id="url" type="text" spellcheck="false" autocomplete="off"
+               placeholder="https://youtu.be/…">
+      </label>
+
+      <div class="times">
+        <label class="field">
+          <span class="label">From</span>
+          <input id="start" type="text" spellcheck="false" autocomplete="off" value="0:00">
+        </label>
+        <span class="arrow" aria-hidden="true">→</span>
+        <label class="field">
+          <span class="label">To <em>optional</em></span>
+          <input id="end" type="text" spellcheck="false" autocomplete="off" placeholder="end">
+        </label>
+      </div>
+
+      <div class="row">
+        <label class="field compact">
+          <span class="label">Quality</span>
+          <select id="quality">
+            <option value="2160">2160p</option>
+            <option value="1440">1440p</option>
+            <option value="1080" selected>1080p</option>
+            <option value="720">720p</option>
+            <option value="480">480p</option>
+          </select>
+        </label>
+        <label class="toggle" title="Save an mp3 instead of a video file.">
+          <input id="audioOnly" type="checkbox">
+          <span>Audio only</span>
+        </label>
+        <label class="toggle" title="Frame-exact cut. Slower, because it re-encodes.">
+          <input id="forceKeyframes" type="checkbox">
+          <span>Exact cut</span>
+        </label>
+      </div>
+
+      <p class="estimate hidden" id="estimate" aria-live="polite">
+        <span class="estimate-size" id="estimateSize"></span>
+        <span class="estimate-meta" id="estimateMeta"></span>
+      </p>
+
+      <div class="actions">
+        <button class="primary" id="submit" type="submit">Download slice</button>
+        <button class="secondary hidden" id="transcriptBtn" type="button"
+                title="Read the captions this site publishes for this range, or transcribe the audio on this computer.">Transcript</button>
+      </div>
+      <p class="form-msg hidden" id="formError"></p>
+      <p class="form-msg is-ok hidden" id="formOk">Added to the queue.</p>
+    </form>
+
+    <!-- transcript: captions from the site, or speech to text of the audio -->
+    <section class="transcript hidden" id="transcript" aria-live="polite">
+      <div class="transcript-head">
+        <span class="queue-title">Transcript</span>
+        <span class="transcript-meta" id="trMeta"></span>
+        <button class="link" id="trClose" type="button">Close</button>
+      </div>
+      <p class="transcript-title" id="trTitle"></p>
+
+      <div class="transcript-progress" id="trProgress">
+        <div class="transcript-line">
+          <span class="transcript-stage" id="trStage"></span>
+          <span class="transcript-pct" id="trPct"></span>
+        </div>
+        <div class="track"><div class="fill" id="trFill"></div></div>
+        <button class="ghost sm" id="trCancel" type="button">Cancel</button>
+      </div>
+
+      <div class="transcript-result hidden" id="trResult">
+        <div class="transcript-row">
+          <select id="trLang" class="hidden" title="Caption language"></select>
+          <span class="transcript-badge" id="trBadge"></span>
+        </div>
+        <div class="transcript-text" id="trText" tabindex="0"></div>
+        <div class="transcript-actions">
+          <button class="ghost sm" id="trCopy" type="button">Copy text</button>
+          <button class="ghost sm" id="trSave" type="button">Save .txt</button>
+          <span class="transcript-saved" id="trSaved"></span>
+          <button class="link hidden" id="trReveal" type="button">Show in folder</button>
+        </div>
+      </div>
+
+      <div class="transcript-offer hidden" id="trOffer">
+        <p class="transcript-msg" id="trOfferMsg"></p>
+        <p class="transcript-note" id="trOfferNote"></p>
+        <div class="transcript-actions">
+          <button class="ghost sm" id="trTranscribe" type="button">Transcribe audio instead</button>
+        </div>
+      </div>
+
+      <p class="transcript-msg is-err hidden" id="trError"></p>
+    </section>
+
+    <!-- every requested slice, one row each -->
+    <section class="queue">
+      <div class="queue-head">
+        <span class="queue-title">Downloads</span>
+        <span class="queue-count" id="queueCount"></span>
+        <button class="link hidden" id="clearDone" type="button">Clear finished</button>
+      </div>
+
+      <div class="jobs" id="jobs"></div>
+
+      <p class="empty hidden" id="empty">
+        Nothing queued yet. Set a range above and start as many slices as you like.
+      </p>
+    </section>
+
+    <footer class="foot">
+      <span>Times accept <code>240</code>, <code>4:00</code> or <code>1:02:03</code></span>
+    </footer>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
