@@ -84,7 +84,10 @@ Click the toolbar icon. If you are on a YouTube video, the URL is filled in for
 you (and a `?t=` timestamp becomes the start time).
 
 1. Paste or keep the **URL**
-2. Set **From** and **To** — `240`, `4:00` or `1:02:03` all work
+2. Set **From** and **To** - `240`, `4:00` or `1:02:03` all work. Once the
+   video's length is known, the **Trim range** timeline appears underneath:
+   drag its two handles (or click the bar, or use the arrow keys on a focused
+   handle) to pick the slice visually; the From/To fields stay in sync
 3. Pick a quality, optionally **Audio only** or **Exact cut**
 4. The estimated size of the cut appears under the options
 5. **Download slice**

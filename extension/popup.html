@@ -43,6 +43,30 @@
         </label>
       </div>
 
+      <!-- drag the two handles to pick the start and end of the slice -->
+      <div class="timeline hidden" id="timeline">
+        <div class="timeline-head">
+          <span class="timeline-label">Trim range</span>
+          <span class="timeline-readout" id="timelineReadout"></span>
+        </div>
+        <div class="timeline-track" id="timelineTrack" title="Drag the handles, or click to move the nearest one">
+          <div class="timeline-selection" id="timelineSelection"></div>
+          <div class="timeline-handle is-start" id="trimStart" role="slider" tabindex="0"
+               aria-label="Start time" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="0:00">
+            <span class="timeline-grip" aria-hidden="true"></span>
+          </div>
+          <div class="timeline-handle is-end" id="trimEnd" role="slider" tabindex="0"
+               aria-label="End time" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="end">
+            <span class="timeline-grip" aria-hidden="true"></span>
+          </div>
+        </div>
+        <div class="timeline-scale" aria-hidden="true">
+          <span>0:00</span>
+          <span id="timelineMid"></span>
+          <span id="timelineEnd"></span>
+        </div>
+      </div>
+
       <div class="row">
         <label class="field compact">
           <span class="label">Quality</span>

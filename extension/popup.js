@@ -220,6 +220,192 @@ function saveSnapshot(jobs) {
   chrome.storage.local.set({ [SNAPSHOT_KEY]: slim }).catch(() => {});
 }
 
+/* ------------------------------------------------------- trim timeline */
+
+// The timeline is driven by the same estimate response as the size readout:
+// its `duration` gives the full bar, and dragging writes the same clock text
+// the From/To fields take, so either one can be edited afterwards.
+let timelineTotal = 0;
+let timelineUrl = '';
+let timelineDrag = null;
+
+// Mirrors the engine's parse_time: 240, 4:00 or 1:02:03. Returns null when
+// the text is not a time (so half-typed input does not move the handles).
+function parseTimeValue(raw) {
+  const value = String(raw || '').trim();
+  if (!value) return null;
+  if (/^\d+(\.\d+)?$/.test(value)) return Math.round(Number(value));
+  let match = /^(\d+):([0-5]?\d)$/.exec(value);
+  if (match) return Number(match[1]) * 60 + Number(match[2]);
+  match = /^(\d+):([0-5]?\d):([0-5]?\d)$/.exec(value);
+  if (match) return Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
+  return null;
+}
+
+function clampTime(seconds) {
+  return Math.max(0, Math.min(timelineTotal, seconds));
+}
+
+function typedStart() {
+  const value = parseTimeValue($('start').value);
+  return value === null ? 0 : clampTime(value);
+}
+
+function typedEnd() {
+  const value = parseTimeValue($('end').value);
+  return value === null ? timelineTotal : clampTime(value);
+}
+
+function resetTimeline() {
+  timelineTotal = 0;
+  timelineUrl = '';
+  timelineDrag = null;
+  $('timeline').classList.add('hidden');
+  $('timelineTrack').classList.remove('is-dragging');
+  $('trimStart').classList.remove('is-dragging');
+  $('trimEnd').classList.remove('is-dragging');
+}
+
+function syncTimeline() {
+  if (!timelineTotal) return;
+  $('timeline').classList.remove('hidden');
+
+  const start = typedStart();
+  const end = typedEnd();
+  const explicitEnd = parseTimeValue($('end').value) !== null;
+  const startPct = (start / timelineTotal) * 100;
+  const endPct = (end / timelineTotal) * 100;
+
+  $('trimStart').style.left = `${startPct}%`;
+  $('trimEnd').style.left = `${endPct}%`;
+  $('timelineSelection').style.left = `${startPct}%`;
+  $('timelineSelection').style.width = `${Math.max(0, endPct - startPct)}%`;
+
+  const startHandle = $('trimStart');
+  startHandle.setAttribute('aria-valuemin', '0');
+  startHandle.setAttribute('aria-valuemax', String(timelineTotal));
+  startHandle.setAttribute('aria-valuenow', String(start));
+  startHandle.setAttribute('aria-valuetext', toClock(start));
+
+  const endHandle = $('trimEnd');
+  endHandle.setAttribute('aria-valuemin', '0');
+  endHandle.setAttribute('aria-valuemax', String(timelineTotal));
+  endHandle.setAttribute('aria-valuenow', String(end));
+  endHandle.setAttribute('aria-valuetext', explicitEnd ? toClock(end) : `end, ${toClock(timelineTotal)}`);
+
+  $('timelineReadout').textContent = `${toClock(start)} → ${explicitEnd ? toClock(end) : toClock(timelineTotal)}`;
+  $('timelineMid').textContent = toClock(Math.round(timelineTotal / 2));
+  $('timelineEnd').textContent = toClock(timelineTotal);
+}
+
+function adoptTimeline(url, data) {
+  const duration = Number(data && data.duration);
+  if (!url || !Number.isFinite(duration) || duration < 1) {
+    resetTimeline();
+    return;
+  }
+  timelineTotal = Math.max(1, Math.floor(duration));
+  timelineUrl = url;
+  syncTimeline();
+}
+
+function timeAtClientX(clientX) {
+  const rect = $('timelineTrack').getBoundingClientRect();
+  if (!rect.width) return 0;
+  const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  return Math.round(ratio * timelineTotal);
+}
+
+function moveTimelineHandle(which, seconds) {
+  if (!timelineTotal) return;
+  if (which === 'start') {
+    // Stay at least one second before the end so the slice is never empty.
+    const maxStart = Math.max(0, Math.min(timelineTotal - 1, typedEnd() - 1));
+    $('start').value = toClock(Math.max(0, Math.min(maxStart, Math.round(seconds))));
+  } else {
+    const minEnd = Math.min(timelineTotal, typedStart() + 1);
+    const value = Math.min(timelineTotal, Math.max(minEnd, Math.round(seconds)));
+    // At the far right "to the end" is the same as leaving To blank.
+    $('end').value = value >= timelineTotal ? '' : toClock(value);
+  }
+  syncTimeline();
+}
+
+function beginTimelineDrag(event) {
+  if (!timelineTotal || event.button !== 0 || event.isPrimary === false) return;
+  // A debounced estimate from before the drag must not read the half-dragged
+  // fields; the release will ask for the final range instead.
+  if (estimateTimer) {
+    clearTimeout(estimateTimer);
+    estimateTimer = null;
+  }
+  let which = null;
+  const handle = event.target.closest ? event.target.closest('.timeline-handle') : null;
+  if (handle) which = handle.id === 'trimStart' ? 'start' : 'end';
+
+  const time = timeAtClientX(event.clientX);
+  if (!which) {
+    // Clicking the bar sends the nearer handle to that spot.
+    which = Math.abs(time - typedStart()) <= Math.abs(time - typedEnd()) ? 'start' : 'end';
+  }
+
+  event.preventDefault();
+  timelineDrag = { which, pointerId: event.pointerId };
+  const track = $('timelineTrack');
+  const active = which === 'start' ? $('trimStart') : $('trimEnd');
+  track.classList.add('is-dragging');
+  active.classList.add('is-dragging');
+  active.focus({ preventScroll: true });
+  try { track.setPointerCapture(event.pointerId); } catch { /* older browser */ }
+  moveTimelineHandle(which, time);
+}
+
+function onTimelinePointerMove(event) {
+  if (!timelineDrag || event.pointerId !== timelineDrag.pointerId) return;
+  event.preventDefault();
+  moveTimelineHandle(timelineDrag.which, timeAtClientX(event.clientX));
+}
+
+function endTimelineDrag(event) {
+  if (!timelineDrag || (event && event.pointerId !== timelineDrag.pointerId)) return;
+  const track = $('timelineTrack');
+  if (event && track.hasPointerCapture && track.hasPointerCapture(event.pointerId)) {
+    try { track.releasePointerCapture(event.pointerId); } catch { /* already gone */ }
+  }
+  timelineDrag = null;
+  track.classList.remove('is-dragging');
+  $('trimStart').classList.remove('is-dragging');
+  $('trimEnd').classList.remove('is-dragging');
+  scheduleEstimate();
+}
+
+function onTimelineKey(event) {
+  if (!timelineTotal) return;
+  const which = event.currentTarget.id === 'trimStart' ? 'start' : 'end';
+  const step = event.shiftKey ? 10 : 1;
+  const page = Math.max(1, Math.round(timelineTotal / 10));
+  let value = which === 'start' ? typedStart() : typedEnd();
+  switch (event.key) {
+    case 'ArrowLeft':
+    case 'ArrowDown': value -= step; break;
+    case 'ArrowRight':
+    case 'ArrowUp': value += step; break;
+    case 'PageDown': value -= page; break;
+    case 'PageUp': value += page; break;
+    case 'Home': value = 0; break;
+    case 'End': value = timelineTotal; break;
+    default: return;
+  }
+  event.preventDefault();
+  moveTimelineHandle(which, value);
+  scheduleEstimate();
+}
+
+function onUrlInput() {
+  if (timelineUrl && $('url').value.trim() !== timelineUrl) resetTimeline();
+  scheduleEstimate();
+}
+
 /* ------------------------------------------------------- size before download */
 
 function clearEstimate() {
@@ -279,15 +465,18 @@ function estimateKey(spec) {
 
 async function runEstimate() {
   estimateTimer = null;
+  if (timelineDrag) return;
   const spec = estimatePayload();
   if (!spec) {
     clearEstimate();
+    resetTimeline();
     return;
   }
 
   const key = estimateKey(spec);
   const cached = estimates.get(key);
   if (cached && Date.now() - cached.at < ESTIMATE_CACHE_MS) {
+    adoptTimeline(spec.url, cached.data);
     showEstimate(cached.data);
     return;
   }
@@ -308,15 +497,24 @@ async function runEstimate() {
       signal: controller.signal,
     });
     estimates.set(key, { at: Date.now(), data });
-    if (seq === estimateSeq) showEstimate(data);
+    if (seq === estimateSeq) {
+      adoptTimeline(spec.url, data);
+      showEstimate(data);
+    }
   } catch (error) {
     if (seq !== estimateSeq || controller.signal.aborted) return;
     const message = String((error && error.message) || '');
     // A network failure is not "unknown size": the offline banner covers it.
-    if (/failed to fetch|network|abort/i.test(message)) {
+    if (/failed to fetch|network/i.test(message)) {
+      clearEstimate();
+      resetTimeline();
+      return;
+    }
+    if (/abort/i.test(message)) {
       clearEstimate();
       return;
     }
+    if (/could not read that video/i.test(message)) resetTimeline();
     showEstimateUnknown(message.slice(0, 80));
   } finally {
     if (estimateAbort === controller) estimateAbort = null;
@@ -1009,11 +1207,24 @@ function bind() {
   $('trSave').addEventListener('click', saveTranscript);
   $('trReveal').addEventListener('click', () => reveal(transcriptSaved));
 
-  for (const id of ['url', 'start', 'end']) {
-    $(id).addEventListener('input', scheduleEstimate);
+  $('url').addEventListener('input', onUrlInput);
+  for (const id of ['start', 'end']) {
+    $(id).addEventListener('input', () => {
+      syncTimeline();
+      scheduleEstimate();
+    });
   }
   $('quality').addEventListener('change', scheduleEstimate);
   $('audioOnly').addEventListener('change', scheduleEstimate);
+
+  const timelineTrack = $('timelineTrack');
+  timelineTrack.addEventListener('pointerdown', beginTimelineDrag);
+  timelineTrack.addEventListener('pointermove', onTimelinePointerMove);
+  timelineTrack.addEventListener('pointerup', endTimelineDrag);
+  timelineTrack.addEventListener('pointercancel', endTimelineDrag);
+  timelineTrack.addEventListener('lostpointercapture', endTimelineDrag);
+  $('trimStart').addEventListener('keydown', onTimelineKey);
+  $('trimEnd').addEventListener('keydown', onTimelineKey);
 
   $('jobs').addEventListener('click', (event) => {
     const button = event.target.closest('button');
