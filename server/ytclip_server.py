@@ -1218,6 +1218,9 @@ SUBTITLE_FORMATS = ("json3", "srv3", "vtt", "srt", "ttml", "srv1")
 # Speech to text is only used when asked for. "base" is the speed/accuracy
 # compromise for a 4-core CPU; override with YTCLIP_WHISPER_MODEL=tiny|base|small|medium.
 WHISPER_MODEL_NAME = os.environ.get("YTCLIP_WHISPER_MODEL", "base")
+# Decoding a few 30 s windows at once is what keeps a long video down to
+# minutes; four at a time still lets Cancel take effect quickly.
+WHISPER_BATCH_SIZE = max(1, int(os.environ.get("YTCLIP_WHISPER_BATCH", "4") or 4))
 WHISPER_MODELS: dict[str, object] = {}
 # One model load and one transcription at a time: a 4-core CPU has nothing to
 # gain from two at once, and it keeps memory flat when two are asked at once.
@@ -1717,10 +1720,17 @@ def whisper_model():
         # model installed earlier already lives - so this normally downloads
         # nothing.
         try:
+            threads = int(os.environ.get("YTCLIP_WHISPER_THREADS") or 0)
+        except ValueError:
+            threads = 0
+        if threads <= 0:
+            threads = max(1, os.cpu_count() or 4)
+        try:
             model = WhisperModel(
                 WHISPER_MODEL_NAME,
                 device="cpu",
                 compute_type="int8",
+                cpu_threads=threads,
                 download_root=os.environ.get("YTCLIP_WHISPER_DIR") or None,
             )
         except Exception as exc:  # noqa: BLE001 - usually a failed model download
@@ -1731,6 +1741,214 @@ def whisper_model():
             ) from exc
         WHISPER_MODELS[WHISPER_MODEL_NAME] = model
         return model
+
+
+def whisper_language_code(value) -> str | None:
+    """A site's language tag as the base code faster-whisper uses ("en-US" -> "en")."""
+    if not value:
+        return None
+    code = str(value).strip().lower().replace("_", "-").split("-")[0]
+    try:
+        from faster_whisper.tokenizer import _LANGUAGE_CODES
+    except Exception:  # noqa: BLE001 - no package means no transcription anyway
+        return code or None
+    return code if code in _LANGUAGE_CODES else None
+
+
+def whisper_probe_windows(wav: str) -> list:
+    """
+    Up to three 30 s samples spread through the audio.
+
+    Read straight from the PCM wav so a two-hour video costs a few megabytes
+    rather than the whole track in memory.
+    """
+    try:
+        import wave
+
+        import numpy as np
+    except Exception:  # noqa: BLE001 - probing is an optimisation, not a must
+        return []
+
+    try:
+        with wave.open(wav, "rb") as handle:
+            if (
+                handle.getnchannels() != 1
+                or handle.getsampwidth() != 2
+                or handle.getframerate() != 16000
+            ):
+                return []
+            total = handle.getnframes()
+            size = min(total, 30 * 16000)
+            if size <= 0:
+                return []
+            starts = []
+            for fraction in (0.15, 0.5, 0.0):
+                begin = int(max(0, min(total - size, total * fraction - size / 2)))
+                if all(abs(begin - other) > size // 2 for other in starts):
+                    starts.append(begin)
+            windows = []
+            for begin in starts:
+                handle.setpos(begin)
+                raw = handle.readframes(min(size, total - begin))
+                if len(raw) >= 16000:  # at least half a second of sound
+                    windows.append(
+                        np.frombuffer(raw, dtype=np.int16).astype(np.float32)
+                        / 32768.0
+                    )
+            return windows
+    except (OSError, EOFError, wave.Error):
+        return []
+
+
+def whisper_detect(model, sample) -> list[tuple[str, float]]:
+    """Ordered language guesses for one sample, most likely first."""
+    try:
+        # A threshold above 1 asks faster-whisper for the whole ranked list
+        # instead of stopping at the first confident-looking answer.
+        _language, _probability, guesses = model.detect_language(
+            audio=sample, vad_filter=True, language_detection_threshold=1.1
+        )
+    except Exception:  # noqa: BLE001 - a silent sample simply gives no guesses
+        return []
+    ordered: list[tuple[str, float]] = []
+    for code, probability in guesses or []:
+        if code not in [known for known, _ in ordered]:
+            ordered.append((code, float(probability)))
+    return ordered
+
+
+def whisper_probe(model, sample, language: str) -> dict | None:
+    """Decode one short sample in one language and judge how real it sounds."""
+    try:
+        pieces, _info = model.transcribe(
+            sample,
+            language=language,
+            beam_size=1,
+            temperature=[0.0],
+            vad_filter=True,
+            condition_on_previous_text=False,
+        )
+    except Exception:  # noqa: BLE001 - try the next guess instead
+        return None
+
+    weighted = 0.0
+    weight = 0
+    ratio = 0.0
+    for piece in pieces:
+        text = clean_caption_text(piece.text)
+        if not text:
+            continue
+        size = max(1, len(text))
+        weighted += float(piece.avg_logprob or 0.0) * size
+        ratio = max(ratio, float(getattr(piece, "compression_ratio", 0) or 0))
+        weight += size
+    if not weight:
+        return None
+
+    average = weighted / weight
+    # A wrong language tends to loop the same syllable, which compresses far
+    # better than real speech; Whisper's own log-probability separates the
+    # rest of the bad guesses.
+    return {
+        "language": language,
+        "score": average,
+        "usable": ratio <= 2.4,
+    }
+
+
+def whisper_pick_language(model, wav: str, hint, cancelled=None) -> str | None:
+    """
+    Work out what is actually spoken before reading the whole video.
+
+    Auto-detection alone can be confidently wrong on accented speech, and a
+    wrong language makes Whisper retry every window with hotter sampling -
+    minutes of work versus tens of minutes. So a short sample is decoded in a
+    few plausible languages and the one that reads like real speech wins. A
+    wrong site tag can sound plausible too (English "translates" Spanish), so
+    the site's tag never wins on its own unless the detector agrees with it.
+    """
+    hint = whisper_language_code(hint)
+    windows = whisper_probe_windows(wav)
+    if not windows:
+        return hint
+
+    first_guess = None
+    for sample in windows:
+        if cancelled and cancelled():
+            raise Cancelled
+        guesses = whisper_detect(model, sample)
+        codes = [code for code, _probability in guesses]
+        top = codes[0] if codes else None
+        confidence = guesses[0][1] if guesses else 0.0
+        if first_guess is None and top:
+            first_guess = top
+
+        if hint:
+            if hint == top:
+                candidates = [hint]
+                if confidence < 0.8:
+                    candidates += [code for code in codes[1:] if code != hint][:1]
+                    if "en" not in candidates:
+                        candidates.append("en")
+            else:
+                candidates = [hint]
+                if top and top not in candidates:
+                    candidates.append(top)
+                if "en" not in candidates:
+                    candidates.append("en")
+        else:
+            candidates = [top] if top else []
+            if confidence < 0.8:
+                if len(codes) > 1 and codes[1] not in candidates:
+                    candidates.append(codes[1])
+                if "en" not in candidates:
+                    candidates.append("en")
+
+        # Three probes are enough to separate a real language from a
+        # translation of it; more would cost more than they can add.
+        candidates = [code for code in candidates if code][:3]
+        results = []
+        for code in candidates:
+            if cancelled and cancelled():
+                raise Cancelled
+            result = whisper_probe(model, sample, code)
+            if result is not None:
+                results.append(result)
+
+        usable = [result for result in results if result["usable"]]
+        if usable:
+            winner = max(usable, key=lambda result: result["score"])
+            # Speech was read, just not cleanly; another window is unlikely
+            # to do better, so keep the least bad usable guess.
+            return winner["language"]
+
+    return hint or first_guess or "en"
+
+
+def whisper_transcribe(model, wav: str, language: str | None):
+    """Read the whole wav, batching windows when faster-whisper can."""
+    try:
+        from faster_whisper import BatchedInferencePipeline
+    except Exception:  # noqa: BLE001 - older faster-whisper reads one window at a time
+        return model.transcribe(
+            wav,
+            language=language,
+            beam_size=1,
+            vad_filter=True,
+            condition_on_previous_text=False,
+        )
+
+    pipeline = BatchedInferencePipeline(model=model)
+    return pipeline.transcribe(
+        wav,
+        language=language,
+        beam_size=1,
+        batch_size=WHISPER_BATCH_SIZE,
+        vad_filter=True,
+        condition_on_previous_text=False,
+        # Timestamps are what make a transcript readable, and they cost little.
+        without_timestamps=False,
+    )
 
 
 def transcribe_audio(task: dict, url: str, start: int, end: int | None):
@@ -1796,13 +2014,21 @@ def transcribe_audio(task: dict, url: str, start: int, end: int | None):
         if task.get("cancelled"):
             raise Cancelled
         model = whisper_model()
-        pieces, info = model.transcribe(
-            wav, beam_size=1, vad_filter=True, condition_on_previous_text=False
+        # Checking the language on a short sample first is what keeps a long
+        # video from spending all its time retrying a confidently wrong guess.
+        language = whisper_pick_language(
+            model, wav, task.get("language"), lambda: task.get("cancelled")
         )
-        total = float(getattr(info, "duration", 0) or 0)
-        language = getattr(info, "language", None)
         if language:
             task["language"] = language
+        if task.get("cancelled"):
+            raise Cancelled
+
+        pieces, info = whisper_transcribe(model, wav, language)
+        total = float(getattr(info, "duration", 0) or 0)
+        detected = getattr(info, "language", None) or language
+        if detected:
+            task["language"] = detected
 
         cues = []
         for piece in pieces:

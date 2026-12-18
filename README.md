@@ -136,6 +136,13 @@ Hugging Face cache; after that it runs offline. Set `YTCLIP_WHISPER_MODEL` to
 `tiny`, `base` (default), `small` or `medium` before starting the engine, and
 `YTCLIP_WHISPER_DIR` to store models somewhere other than the default cache.
 
+Speech to text checks the spoken language on a short sample before reading the
+whole video, so an accent cannot be mistaken for a language it is not, then
+decodes several windows at once. On a 4-core laptop `base` runs around ten
+times faster than playback. `YTCLIP_WHISPER_THREADS` sets how many CPU threads
+to use (default: every core) and `YTCLIP_WHISPER_BATCH` how many windows are
+decoded together (default: 4; lower it if the computer feels busy).
+
 ### Options
 
 | Option | What it does |
@@ -182,7 +189,9 @@ Hugging Face cache; after that it runs offline. Set `YTCLIP_WHISPER_MODEL` to
   language or the same range again is quick. A cue counts as inside the range
   when its middle is, so a caption straddling the cut is not counted twice.
   Speech to text runs one job at a time on the CPU; a second transcription
-  waits its turn and can still be cancelled while it waits.
+  waits its turn and can still be cancelled while it waits. It reads a short
+  sample to confirm the spoken language first, then batches the rest, so a
+  long talk takes a couple of minutes of decoding rather than tens of minutes.
 - Downloading the same video and range twice is fine — the second file gets a
   `(2)` suffix instead of overwriting the first.
 - Slices of the same video share one length check, so only the first one waits
@@ -266,13 +275,15 @@ audio instead** to read the audio locally. If that button is missing,
 
 **Transcription is slow, or the first run stalls before starting**
 Speech to text runs on the CPU, one job at a time. `base` (the default) is
-roughly twice as fast as playback on a 4-core machine; set
+several times faster than playback on a 4-core machine; set
 `YTCLIP_WHISPER_MODEL=tiny` before starting the engine for more speed, `small`
-for better accuracy. The very first transcription downloads the model (about
-150 MB), so it needs an internet connection once; if that download fails the
-panel says so. If another transcription is already running, a new one waits for
-it to finish. Long videos take minutes: let the progress bar run, or cancel and
-transcribe a shorter range.
+for better accuracy. `YTCLIP_WHISPER_THREADS` and `YTCLIP_WHISPER_BATCH` tune
+the CPU use if the machine feels busy. The very first transcription downloads
+the model (about 150 MB), so it needs an internet connection once; if that
+download fails the panel says so. If another transcription is already running,
+a new one waits for it to finish. The progress bar says whether it is still
+downloading the audio or already decoding it. Cancel and transcribe a shorter
+range if you only need part of it.
 
 **The first transcript takes a while before the text appears**
 Reading a video's list of captions is one extraction, just like the size

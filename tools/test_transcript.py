@@ -137,6 +137,7 @@ def main() -> int:
     else:
         assert voice["status"] == "done", voice
         assert voice["source"] == "whisper", voice
+        assert voice["language"] == "en", voice
         assert voice["words"] and voice["words"] > 5, voice["words"]
         assert voice["segments"], voice
         assert max(seg["end"] for seg in voice["segments"]) <= 20.5, voice["segments"]
